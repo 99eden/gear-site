@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기어비와 회전수</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #f4f5f7; color: #1d2430;
+         font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; line-height: 1.5;
+         word-break: keep-all; overflow-wrap: break-word; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; margin: 0 0 12px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  section { background: #fff; border: 1px solid #d8dce3; border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  .inputs, .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  label { display: block; font-weight: bold; margin-bottom: 4px; }
+  input { width: 100%; font-size: 1.2rem; padding: 8px; border: 2px solid #b8bfca; border-radius: 6px; }
+  input[aria-invalid="true"] { border-color: #c62828; background: #fff3f3; }
+  .error { color: #c62828; font-size: 15px; margin-top: 4px; }
+  .result { text-align: center; }
+  .result span { display: block; color: #5b6472; font-size: 15px; }
+  .result strong { font-size: 1.6rem; overflow-wrap: anywhere; }
+  .reduce { color: #1f5fbf; }
+  .increase { color: #b85c00; }
+  .same { color: #3d4450; }
+  #steps p { margin: 4px 0; overflow-wrap: anywhere; }
+  svg { display: block; width: 100%; height: 380px; }
+  .legend { display: flex; justify-content: center; gap: 24px; flex-wrap: wrap; font-weight: bold; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; }
+  .controls { text-align: center; margin-top: 10px; }
+  button { font: inherit; font-weight: bold; padding: 8px 24px; border: 2px solid #1d2430; border-radius: 6px; background: #fff; cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .mode { text-align: right; margin-bottom: 12px; }
+  .answer { display: flex; gap: 8px; flex-wrap: wrap; }
+  .answer input { width: 160px; }
+  #feedback { font-weight: bold; margin: 8px 0 0; }
+  .correct { color: #1b7a3a; }
+  .wrong { color: #c62828; }
+  [hidden] { display: none !important; }
+  .note { color: #5b6472; font-size: 15px; margin: 8px 0 0; text-align: center; }
+  #zoom { margin: 12px auto; text-align: center; }
+  #zoom svg { width: 220px; height: 220px; margin: 0 auto; border: 2px solid #b8bfca; border-radius: 10px; }
+  @media (max-width: 560px) {
+    .inputs, .results { grid-template-columns: 1fr; }
+    #gears { height: auto; max-height: 380px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>기어비와 회전수</h1>
+  <div class="mode"><button type="button" id="mode">문제 풀이 모드 시작</button></div>
+
+  <section class="inputs">
+    <div>
+      <label for="z1">구동 기어 잇수 (T)</label>
+      <input id="z1" type="text" inputmode="numeric" value="20" autocomplete="off" aria-describedby="z1-error">
+      <div class="error" id="z1-error" role="alert"></div>
+    </div>
+    <div>
+      <label for="z2">종동 기어 잇수 (T)</label>
+      <input id="z2" type="text" inputmode="numeric" value="40" autocomplete="off" aria-describedby="z2-error">
+      <div class="error" id="z2-error" role="alert"></div>
+    </div>
+    <div>
+      <label for="rpm">구동축 회전수 (rpm)</label>
+      <input id="rpm" type="text" inputmode="decimal" value="1200" autocomplete="off" aria-describedby="rpm-error">
+      <div class="error" id="rpm-error" role="alert"></div>
+    </div>
+  </section>
+
+  <section id="quiz" hidden>
+    <form id="quiz-form" novalidate>
+      <label for="answer">문제: 이 기어 한 쌍의 기어비는 얼마일까요?</label>
+      <div class="answer">
+        <input id="answer" type="text" inputmode="decimal" autocomplete="off">
+        <button type="submit" id="check">확인</button>
+        <button type="button" id="reveal">정답 보기</button>
+      </div>
+    </form>
+    <p id="feedback" role="status"></p>
+    <p class="note">나누어떨어지지 않으면 소수 둘째 자리까지 반올림해 입력하세요.</p>
+  </section>
+
+  <section class="results" aria-live="polite">
+    <div class="result"><span>기어비 (종동 ÷ 구동)</span><strong id="ratio"></strong></div>
+    <div class="result"><span>종동축 회전수</span><strong id="out"></strong></div>
+    <div class="result"><span>판정</span><strong id="kind"></strong></div>
+  </section>
+
+  <section>
+    <h2>풀이</h2>
+    <div id="steps"></div>
+  </section>
+
+  <section>
+    <h2>맞물린 기어</h2>
+    <svg id="gears" role="img" aria-label="맞물린 구동 기어와 종동 기어"></svg>
+    <div id="zoom" hidden>
+      <p class="note">작은 기어 확대 (위 그림의 크기 비례는 그대로입니다)</p>
+      <svg id="zoom-view" role="img" aria-label="작은 기어와 맞물린 부분 확대"><use href="#scene"></use></svg>
+    </div>
+    <div class="legend">
+      <span><i style="background:#3b7dd8"></i><span id="name1"></span></span>
+      <span><i style="background:#e8923a"></i><span id="name2"></span></span>
+    </div>
+    <div class="controls"><button type="button" id="toggle">멈춤</button></div>
+    <p class="note" id="spin-note"></p>
+    <p class="note" id="big-note"></p>
+    <p class="note">두 기어의 모듈(이 크기)이 같다고 보고 잇수에 비례해 그렸습니다. 치형은 사다리꼴로 단순화한 학습용 그림입니다.</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const MAX_DRAWN_TEETH = 200;
+const SLOW_FACTOR = 100;        // 화면 회전은 기본적으로 실제의 1/100 속도
+const ZOOM_BELOW_RATIO = 0.2;    // 작은 기어가 큰 기어의 이 비율보다 작으면 확대 그림 표시
+const MAX_TEETH_PER_SECOND = 6; // 이보다 빠르면 거꾸로 도는 것처럼 보일 수 있다
+const $ = id => document.getElementById(id);
+let spinning = null;            // { gears: [구동, 종동], speed: [도/초, 도/초] }
+let paused = false;
+let lastTime = null;
+let quizMode = false;
+let revealed = false;           // 문제 풀이 모드에서 답이 공개되었는지
+let answerKey = null;           // 현재 입력의 계산 결과
+
+function readTeeth(text) {
+  const t = text.trim();
+  if (t === "") return { error: "잇수를 입력하세요." };
+  if (!/^\d+$/.test(t)) return { error: "잇수는 1 이상의 정수만 입력하세요. (소수·음수·문자 불가)" };
+  const n = Number(t);
+  if (n === 0) return { error: "잇수는 0이 될 수 없습니다. 1 이상의 정수를 입력하세요." };
+  if (!Number.isSafeInteger(n)) return { error: "값이 너무 커서 정확히 계산할 수 없습니다." };
+  return { value: n };
+}
+
+function readRpm(text) {
+  const t = text.trim();
+  if (t === "") return { error: "회전수를 입력하세요." };
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(t)) return { error: "회전수는 0 이상의 숫자만 입력하세요. (음수·문자·쉼표 불가)" };
+  const n = Number(t);
+  if (!(n <= Number.MAX_SAFE_INTEGER)) return { error: "값이 너무 커서 정확히 계산할 수 없습니다." };
+  return { value: n };
+}
+
+// 소수 셋째 자리까지 표시하고, 반올림한 값이면 ≈ 를 붙인다.
+function format(x) {
+  let shown = Math.round(x * 1000) / 1000;
+  if (x !== 0 && Math.abs(x) < 0.001) shown = Number(x.toPrecision(3));
+  const exact = Math.abs(shown - x) <= Math.abs(x) * 1e-12;
+  return (exact ? "" : "≈ ") + shown.toLocaleString("ko-KR", { useGrouping: false, maximumSignificantDigits: 17 });
+}
+
+function svgEl(name, attrs) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const key in attrs) el.setAttribute(key, attrs[key]);
+  return el;
+}
+
+// 모듈 1 기준: 피치원 반지름 = 잇수/2, 이끝 높이 1, 이뿌리 깊이 1.25
+function gearPath(z, cx, cy, start) {
+  const r = z / 2;
+  const tip = r + 1;
+  const root = Math.max(r - 1.25, r * 0.4);
+  const pitchAngle = 2 * Math.PI / z;
+  const tan20 = Math.tan(20 * Math.PI / 180);
+  const halfAt = radius => Math.min((Math.PI / 4 - 0.04 - (radius - r) * tan20) / r, pitchAngle * 0.48);
+  const rootHalf = halfAt(root);
+  const tipHalf = halfAt(tip);
+  const point = (radius, a) => `${cx + radius * Math.cos(a)} ${cy + radius * Math.sin(a)}`;
+
+  let d = `M ${point(root, start - rootHalf)}`;
+  for (let k = 0; k < z; k++) {
+    const a = start + k * pitchAngle;
+    d += ` L ${point(root, a - rootHalf)} L ${point(tip, a - tipHalf)}`;
+    d += ` A ${tip} ${tip} 0 0 1 ${point(tip, a + tipHalf)} L ${point(root, a + rootHalf)}`;
+    d += ` A ${root} ${root} 0 0 1 ${point(root, a + pitchAngle - rootHalf)}`;
+  }
+  return d + " Z";
+}
+
+// 작은 기어 중심 둘레만 잘라 보여 준다. <use>라서 회전도 함께 보인다.
+function showZoom(z1, z2) {
+  const small = Math.min(z1, z2);
+  $("zoom").hidden = small / Math.max(z1, z2) >= ZOOM_BELOW_RATIO;
+  const cx = z1 <= z2 ? 0 : (z1 + z2) / 2;
+  const half = small / 2 + 3;
+  $("zoom-view").setAttribute("viewBox", `${cx - half} ${-half} ${half * 2} ${half * 2}`);
+}
+
+function addGear(svg, z, cx, start, color, unit) {
+  const r = z / 2;
+  const body = svgEl("g", {});
+  svg.append(body);
+  if (z <= MAX_DRAWN_TEETH) {
+    body.append(svgEl("path", { d: gearPath(z, cx, 0, start), fill: color }));
+  } else {
+    body.append(svgEl("circle", { cx, cy: 0, r, fill: color, "fill-opacity": 0.6 }));
+  }
+  // 회전을 알아볼 수 있는 표시선
+  body.append(svgEl("line", { x1: cx, y1: 0, x2: cx, y2: -r * 0.8, stroke: "#fff", "stroke-width": 4,
+    "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }));
+  // 피치원과 축
+  svg.append(svgEl("circle", { cx, cy: 0, r, fill: "none", stroke: "#1d2430", "stroke-width": 1,
+    "stroke-dasharray": "5 4", "vector-effect": "non-scaling-stroke" }));
+  svg.append(svgEl("circle", { cx, cy: 0, r: Math.min(r * 0.25, unit), fill: "#fff", stroke: "#1d2430",
+    "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
+  return { body, cx, angle: 0 };
+}
+
+function draw(z1, z2) {
+  const svg = svgEl("g", { id: "scene" });
+  const view = $("gears");
+  view.append(svg);
+  const r1 = z1 / 2, r2 = z2 / 2;
+  const distance = r1 + r2; // 두 피치원이 접하는 중심거리
+  const left = -r1 - 1;
+  const width = distance + r2 + 1 - left;
+  const half = Math.max(r1, r2) + 1;
+  const pad = Math.max(width, half * 2) * 0.03;
+  view.setAttribute("viewBox", `${left - pad} ${-half - pad} ${width + pad * 2} ${half * 2 + pad * 2}`);
+  const unit = Math.max(width, half * 2) * 0.02;
+  // 맞물림: 구동은 접점 쪽에 이, 종동은 접점 쪽에 홈이 오도록 각도를 맞춘다.
+  return [
+    addGear(svg, z1, 0, 0, "#3b7dd8", unit),
+    addGear(svg, z2, distance, Math.PI - Math.PI / z2, "#e8923a", unit)
+  ];
+}
+
+// 구동은 시계 방향(+), 종동은 반시계 방향(-). 속도는 구동 : 종동 = 종동 잇수 : 구동 잇수
+function startSpin(gears, z1, z2, rpm) {
+  const factor = Math.max(SLOW_FACTOR, Math.ceil(rpm * z1 / (60 * MAX_TEETH_PER_SECOND)));
+  const driver = rpm / factor * 6; // rpm → 도/초
+  spinning = { gears, speed: [driver, -driver * z1 / z2] };
+  $("spin-note").textContent = rpm === 0
+    ? "회전수가 0이므로 기어가 멈춰 있습니다."
+    : `구동: 시계 방향, 종동: 반시계 방향. 눈으로 볼 수 있게 실제의 1/${factor} 속도로 돌립니다.`;
+  $("toggle").disabled = rpm === 0;
+}
+
+function frame(time) {
+  const seconds = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.1);
+  lastTime = time;
+  if (spinning && !paused) {
+    spinning.gears.forEach((gear, i) => {
+      gear.angle = (gear.angle + spinning.speed[i] * seconds) % 360;
+      gear.body.setAttribute("transform", `rotate(${gear.angle} ${gear.cx} 0)`);
+    });
+  }
+  requestAnimationFrame(frame);
+}
+
+function showResults() {
+  const { z1, z2, rpm } = answerKey;
+  $("steps").replaceChildren();
+
+  if (quizMode && !revealed) {
+    for (const id of ["ratio", "out", "kind"]) { $(id).textContent = "?"; $(id).className = ""; }
+    $("steps").textContent = "정답을 맞히면 풀이가 나타납니다.";
+    return;
+  }
+
+  const ratio = z2 / z1;
+  const out = rpm * z1 / z2;
+  const [kind, cls, reason] =
+    z2 > z1 ? ["감속", "reduce", "기어비가 1보다 크므로 종동축이 더 느리게 돕니다."] :
+    z2 < z1 ? ["증속", "increase", "기어비가 1보다 작으므로 종동축이 더 빠르게 돕니다."] :
+              ["등속", "same", "기어비가 1이므로 두 축의 회전수가 같습니다."];
+
+  $("ratio").textContent = format(ratio);
+  $("out").textContent = format(out) + " rpm";
+  $("kind").textContent = kind;
+  $("kind").className = cls;
+
+  for (const line of [
+    `기어비 = 종동 잇수 ÷ 구동 잇수 = ${z2} ÷ ${z1} → ${format(ratio)}`,
+    `종동축 회전수 = 구동 회전수 × 구동 잇수 ÷ 종동 잇수 = ${rpm} × ${z1} ÷ ${z2} → ${format(out)} rpm`,
+    `${kind}: ${reason}`
+  ]) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    $("steps").append(p);
+  }
+}
+
+function setFeedback(text, cls) {
+  $("feedback").textContent = text;
+  $("feedback").className = cls || "";
+}
+
+// 새 문제 상태: 답을 다시 가리고 입력칸을 비운다.
+function resetQuiz() {
+  revealed = false;
+  $("answer").value = "";
+  setFeedback("");
+}
+
+function checkAnswer() {
+  if (!answerKey) return;
+  const text = $("answer").value.trim();
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(text)) {
+    setFeedback("0보다 큰 숫자를 입력하세요. (예: 2 또는 0.5)", "wrong");
+    return;
+  }
+  const guess = Number(text);
+  const ratio = answerKey.z2 / answerKey.z1;
+  const near = target => Math.abs(guess - target) <= (target >= 0.1 ? 0.005 : target * 0.01) + 1e-9;
+  if (near(ratio)) {
+    revealed = true;
+    setFeedback(`정답입니다! 기어비는 ${format(ratio)}입니다.`, "correct");
+    showResults();
+  } else if (near(answerKey.z1 / answerKey.z2)) {
+    setFeedback("다시 풀어 보세요. 나누는 순서가 거꾸로입니다. 기어비는 종동 ÷ 구동입니다.", "wrong");
+  } else {
+    setFeedback("다시 풀어 보세요. 두 기어의 잇수를 확인하세요.", "wrong");
+  }
+}
+
+function update() {
+  const fields = { z1: readTeeth($("z1").value), z2: readTeeth($("z2").value), rpm: readRpm($("rpm").value) };
+  for (const id in fields) {
+    $(id + "-error").textContent = fields[id].error || "";
+    $(id).setAttribute("aria-invalid", Boolean(fields[id].error));
+  }
+
+  // 이전 값이 남지 않도록 먼저 비운다.
+  $("gears").replaceChildren();
+  $("gears").removeAttribute("viewBox");
+  $("zoom").hidden = true;
+  $("steps").replaceChildren();
+  $("big-note").textContent = "";
+  $("spin-note").textContent = "";
+  $("toggle").disabled = true;
+  spinning = null;
+  answerKey = null;
+  $("check").disabled = $("reveal").disabled = true;
+  for (const id of ["ratio", "out", "kind"]) { $(id).textContent = "—"; $(id).className = ""; }
+
+  const z1 = fields.z1.value, z2 = fields.z2.value, rpm = fields.rpm.value;
+  $("name1").textContent = "구동 기어" + (z1 ? ` ${z1}T` : "");
+  $("name2").textContent = "종동 기어" + (z2 ? ` ${z2}T` : "");
+
+  if (Object.values(fields).some(f => f.error)) {
+    $("steps").textContent = "입력값을 바르게 고치면 계산 결과와 그림이 나타납니다.";
+    return;
+  }
+
+  answerKey = { z1, z2, rpm };
+  $("check").disabled = $("reveal").disabled = false;
+  showResults();
+
+  if (Math.max(z1, z2) > MAX_DRAWN_TEETH) {
+    $("big-note").textContent = `잇수가 ${MAX_DRAWN_TEETH}T를 넘는 기어는 이를 생략하고 원으로 그렸습니다.`;
+  }
+  startSpin(draw(z1, z2), z1, z2, rpm);
+  showZoom(z1, z2);
+}
+
+for (const id of ["z1", "z2", "rpm"]) $(id).addEventListener("input", () => { resetQuiz(); update(); });
+$("mode").addEventListener("click", () => {
+  quizMode = !quizMode;
+  $("mode").textContent = quizMode ? "문제 풀이 모드 끝내기" : "문제 풀이 모드 시작";
+  $("quiz").hidden = !quizMode;
+  resetQuiz();
+  if (answerKey) showResults();
+});
+$("quiz-form").addEventListener("submit", event => { event.preventDefault(); checkAnswer(); });
+$("reveal").addEventListener("click", () => {
+  revealed = true;
+  setFeedback(`정답은 ${format(answerKey.z2 / answerKey.z1)}입니다.`);
+  showResults();
+});
+$("toggle").addEventListener("click", () => {
+  paused = !paused;
+  $("toggle").textContent = paused ? "다시 돌리기" : "멈춤";
+});
+update();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
